@@ -15,8 +15,22 @@ def render_kpi_card(
     icon: str,
     accent_color: str = "#4F46E5",
     icon_bg: str = "#EEF2FF",
+    delta_text: str | None = None,
+    delta_tone: str = "flat",
 ) -> None:
-    """Render a clean KPI metric card with colored top accent stripe."""
+    """Render a clean KPI metric card with colored top accent stripe and optional delta pill."""
+    delta_html = ""
+    if delta_text:
+        pill_cls = {
+            "pos": "gl-pill-emerald",
+            "neg": "gl-pill-amber",
+            "flat": "gl-pill-slate",
+        }.get(delta_tone, "gl-pill-slate")
+        delta_html = (
+            f'<span class="gl-pill {pill_cls}" style="font-size:0.7rem;padding:0.16rem 0.5rem;margin-left:0.4rem;">'
+            f"{html.escape(delta_text)}</span>"
+        )
+
     st.markdown(
         f"""<div class="gl-kpi">
 <div class="gl-kpi-accent" style="background:{html.escape(accent_color)};"></div>
@@ -24,7 +38,7 @@ def render_kpi_card(
 <span class="gl-kpi-label">{html.escape(label)}</span>
 <span class="gl-kpi-icon" style="background:{html.escape(icon_bg)};">{html.escape(icon)}</span>
 </div>
-<div class="gl-kpi-value">{html.escape(value)}</div>
+<div class="gl-kpi-value">{html.escape(value)}{delta_html}</div>
 <div class="gl-kpi-note">{html.escape(note)}</div>
 </div>""",
         unsafe_allow_html=True,

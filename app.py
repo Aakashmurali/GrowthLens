@@ -122,7 +122,7 @@ No business saved yet.<br>Open <strong style="color:#E2E8F0;">Business Profile</
             f"""<div class="gl-sidebar-footer">
 <div><span class="gl-dot-live"></span><strong>SQLite Local DB</strong></div>
 <div style="margin-top:3px;">Profiles saved: <strong>{saved_count}</strong></div>
-<div style="margin-top:2px;color:#64748B;font-size:0.71rem;">Phase 1 &amp; 2 Complete • v0.2</div>
+<div style="margin-top:2px;color:#64748B;font-size:0.71rem;">Phase 1–3 Complete • v0.3</div>
 </div>""",
             unsafe_allow_html=True,
         )

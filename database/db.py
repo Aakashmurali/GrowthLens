@@ -60,6 +60,53 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             ON businesses(is_active);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS monthly_metrics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                month TEXT NOT NULL,
+                visitors INTEGER DEFAULT 0,
+                leads INTEGER DEFAULT 0,
+                conversions INTEGER DEFAULT 0,
+                revenue REAL DEFAULT 0.0,
+                marketing_spend REAL DEFAULT 0.0,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(business_id, month),
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_monthly_metrics_biz_month
+            ON monthly_metrics(business_id, month);
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS traffic_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                month TEXT NOT NULL,
+                source_name TEXT NOT NULL,
+                visitors INTEGER DEFAULT 0,
+                leads INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(business_id, month, source_name),
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_traffic_sources_biz_month
+            ON traffic_sources(business_id, month);
+            """
+        )
         conn.commit()
 
 
@@ -244,3 +291,220 @@ def delete_business(
                 )
         conn.commit()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Monthly Marketing Metrics & Traffic Sources CRUD
+# ---------------------------------------------------------------------------
+
+def upsert_monthly_metric(
+    business_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert or update a monthly marketing metrics row for a business."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    payload = {
+        "business_id": int(business_id),
+        "month": str(data["month"]).strip(),
+        "visitors": max(0, int(data.get("visitors", 0) or 0)),
+        "leads": max(0, int(data.get("leads", 0) or 0)),
+        "conversions": max(0, int(data.get("conversions", 0) or 0)),
+        "revenue": max(0.0, float(data.get("revenue", 0.0) or 0.0)),
+        "marketing_spend": max(0.0, float(data.get("marketing_spend", 0.0) or 0.0)),
+        "notes": str(data.get("notes", "")).strip(),
+        "created_at": now,
+        "updated_at": now,
+    }
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO monthly_metrics (
+                business_id, month, visitors, leads, conversions,
+                revenue, marketing_spend, notes, created_at, updated_at
+            )
+            VALUES (
+                :business_id, :month, :visitors, :leads, :conversions,
+                :revenue, :marketing_spend, :notes, :created_at, :updated_at
+            )
+            ON CONFLICT(business_id, month) DO UPDATE SET
+                visitors = excluded.visitors,
+                leads = excluded.leads,
+                conversions = excluded.conversions,
+                revenue = excluded.revenue,
+                marketing_spend = excluded.marketing_spend,
+                notes = excluded.notes,
+                updated_at = excluded.updated_at;
+            """,
+            payload,
+        )
+        row = conn.execute(
+            "SELECT id FROM monthly_metrics WHERE business_id = ? AND month = ?;",
+            (payload["business_id"], payload["month"]),
+        ).fetchone()
+        conn.commit()
+        return int(row["id"])
+
+
+def bulk_upsert_monthly_metrics(
+    business_id: int,
+    rows: list[dict[str, Any]],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Upsert multiple monthly metrics rows inside one transaction."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    count = 0
+    with get_connection(db_path) as conn:
+        for data in rows:
+            conn.execute(
+                """
+                INSERT INTO monthly_metrics (
+                    business_id, month, visitors, leads, conversions,
+                    revenue, marketing_spend, notes, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(business_id, month) DO UPDATE SET
+                    visitors = excluded.visitors,
+                    leads = excluded.leads,
+                    conversions = excluded.conversions,
+                    revenue = excluded.revenue,
+                    marketing_spend = excluded.marketing_spend,
+                    notes = excluded.notes,
+                    updated_at = excluded.updated_at;
+                """,
+                (
+                    int(business_id),
+                    str(data["month"]).strip(),
+                    max(0, int(data.get("visitors", 0) or 0)),
+                    max(0, int(data.get("leads", 0) or 0)),
+                    max(0, int(data.get("conversions", 0) or 0)),
+                    max(0.0, float(data.get("revenue", 0.0) or 0.0)),
+                    max(0.0, float(data.get("marketing_spend", 0.0) or 0.0)),
+                    str(data.get("notes", "")).strip(),
+                    now,
+                    now,
+                ),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def get_monthly_metrics(
+    business_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch all monthly metrics for a business ordered chronologically."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM monthly_metrics WHERE business_id = ? ORDER BY month ASC;",
+            (int(business_id),),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_monthly_metric(
+    metric_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a single monthly metric entry by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM monthly_metrics WHERE id = ?;", (int(metric_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def upsert_traffic_source(
+    business_id: int,
+    month: str,
+    source_name: str,
+    visitors: int,
+    leads: int = 0,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert or update a traffic source breakdown entry for a business & month."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    cleaned_month = str(month).strip()
+    cleaned_source = str(source_name).strip()
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO traffic_sources (
+                business_id, month, source_name, visitors, leads, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(business_id, month, source_name) DO UPDATE SET
+                visitors = excluded.visitors,
+                leads = excluded.leads,
+                updated_at = excluded.updated_at;
+            """,
+            (
+                int(business_id),
+                cleaned_month,
+                cleaned_source,
+                max(0, int(visitors or 0)),
+                max(0, int(leads or 0)),
+                now,
+                now,
+            ),
+        )
+        row = conn.execute(
+            """
+            SELECT id FROM traffic_sources
+            WHERE business_id = ? AND month = ? AND source_name = ?;
+            """,
+            (int(business_id), cleaned_month, cleaned_source),
+        ).fetchone()
+        conn.commit()
+        return int(row["id"])
+
+
+def get_traffic_sources(
+    business_id: int,
+    month: str | None = None,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch traffic source entries for a business, optionally filtered by month."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        if month:
+            rows = conn.execute(
+                """
+                SELECT * FROM traffic_sources
+                WHERE business_id = ? AND month = ?
+                ORDER BY visitors DESC, source_name ASC;
+                """,
+                (int(business_id), str(month).strip()),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM traffic_sources
+                WHERE business_id = ?
+                ORDER BY month DESC, visitors DESC, source_name ASC;
+                """,
+                (int(business_id),),
+            ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_traffic_source(
+    source_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a single traffic source entry by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM traffic_sources WHERE id = ?;", (int(source_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
