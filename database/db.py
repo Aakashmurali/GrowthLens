@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -105,6 +106,40 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             """
             CREATE INDEX IF NOT EXISTS idx_traffic_sources_biz_month
             ON traffic_sources(business_id, month);
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS seo_audits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                url TEXT NOT NULL,
+                seo_score INTEGER NOT NULL DEFAULT 0,
+                status_code INTEGER DEFAULT 0,
+                load_time_ms INTEGER DEFAULT 0,
+                title TEXT DEFAULT '',
+                meta_description TEXT DEFAULT '',
+                h1_count INTEGER DEFAULT 0,
+                h2_count INTEGER DEFAULT 0,
+                images_total INTEGER DEFAULT 0,
+                images_missing_alt INTEGER DEFAULT 0,
+                internal_links INTEGER DEFAULT 0,
+                external_links INTEGER DEFAULT 0,
+                broken_links_count INTEGER DEFAULT 0,
+                word_count INTEGER DEFAULT 0,
+                has_canonical INTEGER DEFAULT 0,
+                has_viewport INTEGER DEFAULT 0,
+                issues_json TEXT DEFAULT '[]',
+                details_json TEXT DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_seo_audits_biz_created
+            ON seo_audits(business_id, id DESC);
             """
         )
         conn.commit()
@@ -507,4 +542,108 @@ def delete_traffic_source(
         )
         conn.commit()
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Website & SEO Audit History CRUD
+# ---------------------------------------------------------------------------
+
+def save_seo_audit(
+    business_id: int,
+    audit: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Persist a completed SEO audit report linked to a business."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    issues = audit.get("issues", [])
+    details = audit.get("details", {})
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO seo_audits (
+                business_id, url, seo_score, status_code, load_time_ms,
+                title, meta_description, h1_count, h2_count,
+                images_total, images_missing_alt, internal_links, external_links,
+                broken_links_count, word_count, has_canonical, has_viewport,
+                issues_json, details_json, created_at
+            )
+            VALUES (
+                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?, ?,
+                ?, ?, ?
+            );
+            """,
+            (
+                int(business_id),
+                str(audit.get("url", "")).strip(),
+                int(audit.get("seo_score", 0) or 0),
+                int(audit.get("status_code", 0) or 0),
+                int(audit.get("load_time_ms", 0) or 0),
+                str(audit.get("title", "")).strip(),
+                str(audit.get("meta_description", "")).strip(),
+                int(audit.get("h1_count", 0) or 0),
+                int(audit.get("h2_count", 0) or 0),
+                int(audit.get("images_total", 0) or 0),
+                int(audit.get("images_missing_alt", 0) or 0),
+                int(audit.get("internal_links", 0) or 0),
+                int(audit.get("external_links", 0) or 0),
+                int(audit.get("broken_links_count", 0) or 0),
+                int(audit.get("word_count", 0) or 0),
+                1 if audit.get("has_canonical") else 0,
+                1 if audit.get("has_viewport") else 0,
+                json.dumps(issues),
+                json.dumps(details),
+                now,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def get_seo_audits(
+    business_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch saved SEO audits for a business, newest first."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM seo_audits WHERE business_id = ? ORDER BY id DESC;",
+            (int(business_id),),
+        ).fetchall()
+
+    results: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item["issues"] = json.loads(item.get("issues_json") or "[]")
+        except json.JSONDecodeError:
+            item["issues"] = []
+        try:
+            item["details"] = json.loads(item.get("details_json") or "{}")
+        except json.JSONDecodeError:
+            item["details"] = {}
+        item["has_canonical"] = bool(item.get("has_canonical"))
+        item["has_viewport"] = bool(item.get("has_viewport"))
+        results.append(item)
+    return results
+
+
+def delete_seo_audit(
+    audit_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a saved SEO audit report by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM seo_audits WHERE id = ?;", (int(audit_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
 

@@ -3,8 +3,10 @@ streamlit>=1.39.0
 pandas>=2.2.0
 plotly>=5.24.0
 
+# Phase 4: Website & SEO Intelligence
+requests>=2.32.0
+beautifulsoup4>=4.12.0
+
 # Upcoming modules (uncomment as later phases are implemented)
-# requests>=2.32.0          # Phase 4: Website & SEO Intelligence
-# beautifulsoup4>=4.12.0    # Phase 4: HTML SEO Parsing
 # reportlab>=4.2.0          # Phase 10: PDF Report Generation
 # scikit-learn>=1.5.0       # Optional: Predictive Analytics
