@@ -22,6 +22,7 @@ from views.dashboard import render_dashboard_page
 from views.lead_management import render_lead_management_page
 from views.seo_intelligence import render_seo_intelligence_page
 from views.social_media import render_social_media_page
+from views.strategy_generator import render_strategy_generator_page
 from views.upcoming_module import render_upcoming_module_page
 
 st.set_page_config(
@@ -127,7 +128,7 @@ No business saved yet.<br>Open <strong style="color:#E2E8F0;">Business Profile</
             f"""<div class="gl-sidebar-footer">
 <div><span class="gl-dot-live"></span><strong>SQLite Local DB</strong></div>
 <div style="margin-top:3px;">Profiles saved: <strong>{saved_count}</strong></div>
-<div style="margin-top:2px;color:#64748B;font-size:0.71rem;">Phase 1–8 Complete • v0.8</div>
+<div style="margin-top:2px;color:#64748B;font-size:0.71rem;">Phase 1–9 Complete • v0.9</div>
 </div>""",
             unsafe_allow_html=True,
         )
@@ -154,6 +155,8 @@ def main() -> None:
         render_lead_management_page(active_business)
     elif page_key == "budget_optimizer":
         render_budget_optimizer_page(active_business)
+    elif page_key == "strategy_generator":
+        render_strategy_generator_page(active_business)
     else:
         module = MODULE_BY_KEY[page_key]
         render_upcoming_module_page(module, active_business)

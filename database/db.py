@@ -262,6 +262,28 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             ON budget_items(business_id, month DESC, platform ASC);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS strategies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                growth_score INTEGER NOT NULL DEFAULT 0,
+                summary TEXT DEFAULT '',
+                signals_json TEXT DEFAULT '{}',
+                recommendations_json TEXT DEFAULT '[]',
+                roadmap_json TEXT DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_strategies_biz_created
+            ON strategies(business_id, id DESC);
+            """
+        )
         conn.commit()
 
 
@@ -1379,6 +1401,88 @@ def delete_budget_item(
         )
         conn.commit()
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 9: Marketing Strategy Generator History CRUD
+# ---------------------------------------------------------------------------
+
+def save_strategy(
+    business_id: int,
+    strategy: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Persist a generated growth strategy report linked to a business."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO strategies (
+                business_id, title, growth_score, summary,
+                signals_json, recommendations_json, roadmap_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                int(business_id),
+                str(strategy.get("title", "Growth Strategy")).strip(),
+                int(strategy.get("growth_score", 0) or 0),
+                str(strategy.get("summary", "")).strip(),
+                json.dumps(strategy.get("signals", {})),
+                json.dumps(strategy.get("recommendations", [])),
+                json.dumps(strategy.get("roadmap", {})),
+                now,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def get_strategies(
+    business_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch saved marketing strategies for a business, newest first."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM strategies WHERE business_id = ? ORDER BY id DESC;",
+            (int(business_id),),
+        ).fetchall()
+
+    results: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item["signals"] = json.loads(item.get("signals_json") or "{}")
+        except json.JSONDecodeError:
+            item["signals"] = {}
+        try:
+            item["recommendations"] = json.loads(item.get("recommendations_json") or "[]")
+        except json.JSONDecodeError:
+            item["recommendations"] = []
+        try:
+            item["roadmap"] = json.loads(item.get("roadmap_json") or "{}")
+        except json.JSONDecodeError:
+            item["roadmap"] = {}
+        results.append(item)
+    return results
+
+
+def delete_strategy(
+    strategy_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a saved strategy report by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM strategies WHERE id = ?;", (int(strategy_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
 
 
 
