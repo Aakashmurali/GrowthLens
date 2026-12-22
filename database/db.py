@@ -142,6 +142,45 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             ON seo_audits(business_id, id DESC);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS competitors (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                website_url TEXT DEFAULT '',
+                instagram_handle TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                seo_score INTEGER,
+                load_time_ms INTEGER,
+                word_count INTEGER,
+                h1_count INTEGER,
+                h2_count INTEGER,
+                images_missing_alt INTEGER,
+                has_meta_description INTEGER DEFAULT 0,
+                has_canonical INTEGER DEFAULT 0,
+                has_viewport INTEGER DEFAULT 0,
+                is_https INTEGER DEFAULT 0,
+                keywords_json TEXT DEFAULT '[]',
+                last_audited_at TEXT DEFAULT '',
+                social_platform TEXT DEFAULT 'Instagram',
+                followers INTEGER DEFAULT 0,
+                avg_reach INTEGER DEFAULT 0,
+                avg_engagements INTEGER DEFAULT 0,
+                engagement_rate REAL DEFAULT 0.0,
+                posting_frequency_weekly REAL DEFAULT 0.0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_competitors_biz
+            ON competitors(business_id, id DESC);
+            """
+        )
         conn.commit()
 
 
@@ -645,5 +684,208 @@ def delete_seo_audit(
         )
         conn.commit()
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Competitor Intelligence CRUD
+# ---------------------------------------------------------------------------
+
+def add_competitor(
+    business_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert a new competitor record linked to a business."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO competitors (
+                business_id, name, website_url, instagram_handle, notes,
+                social_platform, followers, avg_reach, avg_engagements,
+                engagement_rate, posting_frequency_weekly,
+                created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                int(business_id),
+                str(data.get("name", "")).strip(),
+                normalize_url(str(data.get("website_url", ""))),
+                str(data.get("instagram_handle", "")).strip().lstrip("@"),
+                str(data.get("notes", "")).strip(),
+                str(data.get("social_platform", "Instagram")).strip() or "Instagram",
+                max(0, int(data.get("followers", 0) or 0)),
+                max(0, int(data.get("avg_reach", 0) or 0)),
+                max(0, int(data.get("avg_engagements", 0) or 0)),
+                max(0.0, float(data.get("engagement_rate", 0.0) or 0.0)),
+                max(0.0, float(data.get("posting_frequency_weekly", 0.0) or 0.0)),
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def get_competitors(
+    business_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch all saved competitors for a business, newest first."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM competitors WHERE business_id = ? ORDER BY id DESC;",
+            (int(business_id),),
+        ).fetchall()
+
+    results: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item["keywords"] = json.loads(item.get("keywords_json") or "[]")
+        except json.JSONDecodeError:
+            item["keywords"] = []
+        item["has_meta_description"] = bool(item.get("has_meta_description"))
+        item["has_canonical"] = bool(item.get("has_canonical"))
+        item["has_viewport"] = bool(item.get("has_viewport"))
+        item["is_https"] = bool(item.get("is_https"))
+        results.append(item)
+    return results
+
+
+def update_competitor(
+    competitor_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Update a competitor's core identity details."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            UPDATE competitors
+            SET name = ?, website_url = ?, instagram_handle = ?, notes = ?, updated_at = ?
+            WHERE id = ?;
+            """,
+            (
+                str(data.get("name", "")).strip(),
+                normalize_url(str(data.get("website_url", ""))),
+                str(data.get("instagram_handle", "")).strip().lstrip("@"),
+                str(data.get("notes", "")).strip(),
+                now,
+                int(competitor_id),
+            ),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def save_competitor_seo_snapshot(
+    competitor_id: int,
+    audit: dict[str, Any],
+    keywords: list[str],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Save the latest SEO audit metrics and extracted keywords for a competitor."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    details = audit.get("details", {}) or {}
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            UPDATE competitors
+            SET seo_score = ?,
+                load_time_ms = ?,
+                word_count = ?,
+                h1_count = ?,
+                h2_count = ?,
+                images_missing_alt = ?,
+                has_meta_description = ?,
+                has_canonical = ?,
+                has_viewport = ?,
+                is_https = ?,
+                keywords_json = ?,
+                last_audited_at = ?,
+                updated_at = ?
+            WHERE id = ?;
+            """,
+            (
+                int(audit.get("seo_score", 0) or 0),
+                int(audit.get("load_time_ms", 0) or 0),
+                int(audit.get("word_count", 0) or 0),
+                int(audit.get("h1_count", 0) or 0),
+                int(audit.get("h2_count", 0) or 0),
+                int(audit.get("images_missing_alt", 0) or 0),
+                1 if str(audit.get("meta_description", "")).strip() else 0,
+                1 if audit.get("has_canonical") else 0,
+                1 if audit.get("has_viewport") else 0,
+                1 if details.get("is_https") else 0,
+                json.dumps(list(keywords)[:25]),
+                now,
+                now,
+                int(competitor_id),
+            ),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def update_competitor_social_metrics(
+    competitor_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Update social media comparison metrics for a competitor."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    reach = max(0, int(data.get("avg_reach", 0) or 0))
+    engagements = max(0, int(data.get("avg_engagements", 0) or 0))
+    eng_rate = round((engagements / reach) * 100.0, 2) if reach > 0 else float(data.get("engagement_rate", 0.0) or 0.0)
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            UPDATE competitors
+            SET social_platform = ?,
+                followers = ?,
+                avg_reach = ?,
+                avg_engagements = ?,
+                engagement_rate = ?,
+                posting_frequency_weekly = ?,
+                updated_at = ?
+            WHERE id = ?;
+            """,
+            (
+                str(data.get("social_platform", "Instagram")).strip() or "Instagram",
+                max(0, int(data.get("followers", 0) or 0)),
+                reach,
+                engagements,
+                round(max(0.0, eng_rate), 2),
+                round(max(0.0, float(data.get("posting_frequency_weekly", 0.0) or 0.0)), 1),
+                now,
+                int(competitor_id),
+            ),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def delete_competitor(
+    competitor_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a competitor record by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM competitors WHERE id = ?;", (int(competitor_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
 
 
