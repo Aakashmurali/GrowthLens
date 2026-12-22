@@ -181,6 +181,35 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             ON competitors(business_id, id DESC);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS social_posts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                platform TEXT NOT NULL,
+                post_date TEXT NOT NULL,
+                post_title TEXT DEFAULT '',
+                content_type TEXT DEFAULT 'Static Post',
+                followers INTEGER DEFAULT 0,
+                reach INTEGER DEFAULT 0,
+                impressions INTEGER DEFAULT 0,
+                likes INTEGER DEFAULT 0,
+                comments INTEGER DEFAULT 0,
+                shares INTEGER DEFAULT 0,
+                engagement_rate REAL DEFAULT 0.0,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_social_posts_biz_date
+            ON social_posts(business_id, post_date DESC, id DESC);
+            """
+        )
         conn.commit()
 
 
@@ -886,6 +915,149 @@ def delete_competitor(
         )
         conn.commit()
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Social Media Insights CRUD
+# ---------------------------------------------------------------------------
+
+def add_social_post(
+    business_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert a single social media post performance row linked to a business."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    reach = max(0, int(data.get("reach", 0) or 0))
+    likes = max(0, int(data.get("likes", 0) or 0))
+    comments = max(0, int(data.get("comments", 0) or 0))
+    shares = max(0, int(data.get("shares", 0) or 0))
+    engagements = likes + comments + shares
+    eng_rate = round((engagements / reach) * 100.0, 2) if reach > 0 else 0.0
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO social_posts (
+                business_id, platform, post_date, post_title, content_type,
+                followers, reach, impressions, likes, comments, shares,
+                engagement_rate, notes, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                int(business_id),
+                str(data.get("platform", "Instagram")).strip() or "Instagram",
+                str(data.get("post_date", "")).strip(),
+                str(data.get("post_title", "")).strip(),
+                str(data.get("content_type", "Static Post")).strip() or "Static Post",
+                max(0, int(data.get("followers", 0) or 0)),
+                reach,
+                max(0, int(data.get("impressions", 0) or 0)),
+                likes,
+                comments,
+                shares,
+                eng_rate,
+                str(data.get("notes", "")).strip(),
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def bulk_add_social_posts(
+    business_id: int,
+    rows: list[dict[str, Any]],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert multiple social media post rows inside one SQLite transaction."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    count = 0
+    with get_connection(db_path) as conn:
+        for data in rows:
+            reach = max(0, int(data.get("reach", 0) or 0))
+            likes = max(0, int(data.get("likes", 0) or 0))
+            comments = max(0, int(data.get("comments", 0) or 0))
+            shares = max(0, int(data.get("shares", 0) or 0))
+            eng_rate = round(((likes + comments + shares) / reach) * 100.0, 2) if reach > 0 else 0.0
+            conn.execute(
+                """
+                INSERT INTO social_posts (
+                    business_id, platform, post_date, post_title, content_type,
+                    followers, reach, impressions, likes, comments, shares,
+                    engagement_rate, notes, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    int(business_id),
+                    str(data.get("platform", "Instagram")).strip() or "Instagram",
+                    str(data.get("post_date", "")).strip(),
+                    str(data.get("post_title", "")).strip(),
+                    str(data.get("content_type", "Static Post")).strip() or "Static Post",
+                    max(0, int(data.get("followers", 0) or 0)),
+                    reach,
+                    max(0, int(data.get("impressions", 0) or 0)),
+                    likes,
+                    comments,
+                    shares,
+                    eng_rate,
+                    str(data.get("notes", "")).strip(),
+                    now,
+                    now,
+                ),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def get_social_posts(
+    business_id: int,
+    platform: str | None = None,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch social media posts for a business, optionally filtered by platform."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        if platform and platform != "All Platforms":
+            rows = conn.execute(
+                """
+                SELECT * FROM social_posts
+                WHERE business_id = ? AND platform = ?
+                ORDER BY post_date DESC, id DESC;
+                """,
+                (int(business_id), str(platform).strip()),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM social_posts
+                WHERE business_id = ?
+                ORDER BY post_date DESC, id DESC;
+                """,
+                (int(business_id),),
+            ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_social_post(
+    post_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a social media post record by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM social_posts WHERE id = ?;", (int(post_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
 
 
 
