@@ -210,6 +210,31 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             ON social_posts(business_id, post_date DESC, id DESC);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS leads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                phone TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                source TEXT DEFAULT 'Website Form',
+                status TEXT DEFAULT 'New',
+                estimated_value REAL DEFAULT 0.0,
+                follow_up_date TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_leads_biz_status
+            ON leads(business_id, status, follow_up_date);
+            """
+        )
         conn.commit()
 
 
@@ -1057,6 +1082,174 @@ def delete_social_post(
         )
         conn.commit()
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: Lead Management CRM CRUD
+# ---------------------------------------------------------------------------
+
+def add_lead(
+    business_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert a new customer lead linked to a business."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO leads (
+                business_id, name, phone, email, source, status,
+                estimated_value, follow_up_date, notes, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                int(business_id),
+                str(data.get("name", "")).strip(),
+                str(data.get("phone", "")).strip(),
+                str(data.get("email", "")).strip(),
+                str(data.get("source", "Website Form")).strip() or "Website Form",
+                str(data.get("status", "New")).strip() or "New",
+                max(0.0, float(data.get("estimated_value", 0.0) or 0.0)),
+                str(data.get("follow_up_date", "")).strip(),
+                str(data.get("notes", "")).strip(),
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def bulk_add_leads(
+    business_id: int,
+    rows: list[dict[str, Any]],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert multiple customer leads inside one SQLite transaction."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    count = 0
+    with get_connection(db_path) as conn:
+        for data in rows:
+            conn.execute(
+                """
+                INSERT INTO leads (
+                    business_id, name, phone, email, source, status,
+                    estimated_value, follow_up_date, notes, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    int(business_id),
+                    str(data.get("name", "")).strip(),
+                    str(data.get("phone", "")).strip(),
+                    str(data.get("email", "")).strip(),
+                    str(data.get("source", "Website Form")).strip() or "Website Form",
+                    str(data.get("status", "New")).strip() or "New",
+                    max(0.0, float(data.get("estimated_value", 0.0) or 0.0)),
+                    str(data.get("follow_up_date", "")).strip(),
+                    str(data.get("notes", "")).strip(),
+                    now,
+                    now,
+                ),
+            )
+            count += 1
+        conn.commit()
+    return count
+
+
+def get_leads(
+    business_id: int,
+    status: str | None = None,
+    source: str | None = None,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch leads for a business with optional status and source filters."""
+    init_db(db_path)
+    clauses = ["business_id = ?"]
+    params: list[Any] = [int(business_id)]
+    if status and status != "All Statuses":
+        clauses.append("status = ?")
+        params.append(str(status).strip())
+    if source and source != "All Sources":
+        clauses.append("source = ?")
+        params.append(str(source).strip())
+
+    where_sql = " AND ".join(clauses)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            f"SELECT * FROM leads WHERE {where_sql} ORDER BY id DESC;",
+            tuple(params),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_lead(
+    lead_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Update full lead record fields."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            UPDATE leads
+            SET name = ?, phone = ?, email = ?, source = ?, status = ?,
+                estimated_value = ?, follow_up_date = ?, notes = ?, updated_at = ?
+            WHERE id = ?;
+            """,
+            (
+                str(data.get("name", "")).strip(),
+                str(data.get("phone", "")).strip(),
+                str(data.get("email", "")).strip(),
+                str(data.get("source", "Website Form")).strip() or "Website Form",
+                str(data.get("status", "New")).strip() or "New",
+                max(0.0, float(data.get("estimated_value", 0.0) or 0.0)),
+                str(data.get("follow_up_date", "")).strip(),
+                str(data.get("notes", "")).strip(),
+                now,
+                int(lead_id),
+            ),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def update_lead_status(
+    lead_id: int,
+    new_status: str,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Quickly update a lead's pipeline stage."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "UPDATE leads SET status = ?, updated_at = ? WHERE id = ?;",
+            (str(new_status).strip(), now, int(lead_id)),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def delete_lead(
+    lead_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a lead record by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM leads WHERE id = ?;", (int(lead_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
 
 
 

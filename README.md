@@ -7,7 +7,7 @@ GrowthLens helps small and medium-sized businesses understand their online prese
 
 ---
 
-## Current Status: Phase 1–6 Complete
+## Current Status: Phase 1–7 Complete
 
 - **Phase 1 — Project Setup & Hybrid UI Shell:** Clean dark-sidebar + light SaaS workspace built with Streamlit and custom CSS (`components/theme.py`).
 - **Phase 2 — Business Profile & SQLite Persistence:** Full CRUD management (`Create`, `Read`, `Update`, `Delete`), multi-business switching, URL/email/phone/budget validation, Indian Rupee (`₹`) formatting, and persistent storage in `data/growthlens.db` (starts empty by design).
@@ -15,6 +15,7 @@ GrowthLens helps small and medium-sized businesses understand their online prese
 - **Phase 4 — Website & SEO Intelligence:** SSRF-safe live URL analyzer (`requests` + `beautifulsoup4`), weighted SEO Health Score (0–100) gauge, meta/heading/alt/canonical/OG checks, broken-link sampling, Problem → Suggestion fixes, SQLite audit history, and CSV export.
 - **Phase 5 — Competitor Intelligence:** SQLite `competitors` table, live & batch SEO audits, side-by-side comparison matrix (`Your Business` vs rivals), Plotly SEO/content/social benchmark charts, keyword gap discovery, social comparison CSV import/template, automated takeaways, and CSV report export.
 - **Phase 6 — Social Media Insights:** SQLite `social_posts` table across Instagram, Facebook, LinkedIn & YouTube, automatic Engagement Rate `(Likes+Comments+Shares)/Reach × 100`, manual post logging + bulk CSV import/template, Plotly trend/platform/content-type charts, top posts leaderboard, and CSV report export.
+- **Phase 7 — Lead Management CRM:** SQLite `leads` table with pipeline stages (`New`, `Contacted`, `Interested`, `Converted`, `Lost`), follow-up date overdue/due-today reminders, quick stage updater, search/filters, edit/delete, Plotly stage & source conversion charts, and CSV import/template/export.
 
 ---
 
@@ -26,7 +27,7 @@ GrowthLens/
 ├── requirements.txt           # Python dependencies
 ├── .streamlit/config.toml     # Theme & server defaults
 ├── database/
-│   └── db.py                  # SQLite schema & CRUD (all Phase 2–6 tables)
+│   └── db.py                  # SQLite schema & CRUD (all Phase 2–7 tables)
 ├── components/
 │   ├── theme.py               # Hybrid CSS theme (dark sidebar + light canvas)
 │   ├── header.py              # Page header & pill badges
@@ -37,13 +38,15 @@ GrowthLens/
 │   ├── seo_intelligence.py    # Module 2: Website & SEO Intelligence + History
 │   ├── competitor_intelligence.py # Module 3: Competitor Benchmarks & Keyword Gaps
 │   ├── social_media.py        # Module 4: Social Media Insights & Content Analytics
-│   └── upcoming_module.py     # Roadmap preview pages for Modules 5–8
+│   ├── lead_management.py     # Module 5: Lead Management CRM & Pipeline
+│   └── upcoming_module.py     # Roadmap preview pages for Modules 6–8
 ├── utils/
 │   ├── modules.py             # Centralized 8-module & 10-phase catalog
 │   ├── metrics.py             # KPI math, MoM deltas, CSV parser & template
 │   ├── seo_analyzer.py        # SSRF-safe HTML SEO analyzer & link checker
 │   ├── competitor_intel.py    # Keyword gaps, benchmarking, takeaways & social CSV
 │   ├── social_analytics.py    # Social engagement math, breakdowns & CSV parser
+│   ├── lead_utils.py          # CRM pipeline stats, follow-up alerts & CSV parser
 │   └── validators.py          # Input validation, INR formatting & completeness
 └── data/
     └── growthlens.db          # Auto-created local SQLite database (gitignored)
@@ -73,7 +76,7 @@ streamlit run app.py
 | 4 | Website & SEO Intelligence | Complete |
 | 5 | Competitor Intelligence | Complete |
 | 6 | Social Media Insights | Complete |
-| 7 | Lead Management CRM | Next |
-| 8 | Marketing Budget Optimizer | Upcoming |
+| 7 | Lead Management CRM | Complete |
+| 8 | Marketing Budget Optimizer | Next |
 | 9 | Strategy Generator | Upcoming |
 | 10 | Reports (PDF/CSV) + Testing + GitHub | Upcoming |
