@@ -235,6 +235,33 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> None:
             ON leads(business_id, status, follow_up_date);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS budget_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                business_id INTEGER NOT NULL,
+                month TEXT NOT NULL,
+                platform TEXT NOT NULL,
+                planned_budget REAL DEFAULT 0.0,
+                actual_spend REAL DEFAULT 0.0,
+                impressions INTEGER DEFAULT 0,
+                clicks INTEGER DEFAULT 0,
+                conversions INTEGER DEFAULT 0,
+                revenue REAL DEFAULT 0.0,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(business_id, month, platform),
+                FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_budget_items_biz_month
+            ON budget_items(business_id, month DESC, platform ASC);
+            """
+        )
         conn.commit()
 
 
@@ -1249,6 +1276,110 @@ def delete_lead(
         )
         conn.commit()
         return cursor.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Marketing Budget Optimizer CRUD
+# ---------------------------------------------------------------------------
+
+def upsert_budget_item(
+    business_id: int,
+    data: dict[str, Any],
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> int:
+    """Insert or update a monthly channel budget & campaign performance record."""
+    init_db(db_path)
+    now = _utc_now_iso()
+    payload = {
+        "business_id": int(business_id),
+        "month": str(data["month"]).strip(),
+        "platform": str(data["platform"]).strip(),
+        "planned_budget": max(0.0, float(data.get("planned_budget", 0.0) or 0.0)),
+        "actual_spend": max(0.0, float(data.get("actual_spend", 0.0) or 0.0)),
+        "impressions": max(0, int(data.get("impressions", 0) or 0)),
+        "clicks": max(0, int(data.get("clicks", 0) or 0)),
+        "conversions": max(0, int(data.get("conversions", 0) or 0)),
+        "revenue": max(0.0, float(data.get("revenue", 0.0) or 0.0)),
+        "notes": str(data.get("notes", "")).strip(),
+        "created_at": now,
+        "updated_at": now,
+    }
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO budget_items (
+                business_id, month, platform, planned_budget, actual_spend,
+                impressions, clicks, conversions, revenue, notes, created_at, updated_at
+            )
+            VALUES (
+                :business_id, :month, :platform, :planned_budget, :actual_spend,
+                :impressions, :clicks, :conversions, :revenue, :notes, :created_at, :updated_at
+            )
+            ON CONFLICT(business_id, month, platform) DO UPDATE SET
+                planned_budget = excluded.planned_budget,
+                actual_spend = excluded.actual_spend,
+                impressions = excluded.impressions,
+                clicks = excluded.clicks,
+                conversions = excluded.conversions,
+                revenue = excluded.revenue,
+                notes = excluded.notes,
+                updated_at = excluded.updated_at;
+            """,
+            payload,
+        )
+        row = conn.execute(
+            """
+            SELECT id FROM budget_items
+            WHERE business_id = ? AND month = ? AND platform = ?;
+            """,
+            (payload["business_id"], payload["month"], payload["platform"]),
+        ).fetchone()
+        conn.commit()
+        return int(row["id"])
+
+
+def get_budget_items(
+    business_id: int,
+    month: str | None = None,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Fetch budget items for a business, optionally filtered by month."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        if month and month != "All Months":
+            rows = conn.execute(
+                """
+                SELECT * FROM budget_items
+                WHERE business_id = ? AND month = ?
+                ORDER BY planned_budget DESC, platform ASC;
+                """,
+                (int(business_id), str(month).strip()),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM budget_items
+                WHERE business_id = ?
+                ORDER BY month DESC, planned_budget DESC, platform ASC;
+                """,
+                (int(business_id),),
+            ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_budget_item(
+    item_id: int,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> bool:
+    """Delete a budget item record by ID."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM budget_items WHERE id = ?;", (int(item_id),)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
 
 
 

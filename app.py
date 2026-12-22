@@ -15,6 +15,7 @@ from database.db import (
     set_active_business,
 )
 from utils.modules import MODULE_BY_KEY, MODULES
+from views.budget_optimizer import render_budget_optimizer_page
 from views.business_profile import render_business_profile_page
 from views.competitor_intelligence import render_competitor_intelligence_page
 from views.dashboard import render_dashboard_page
@@ -126,7 +127,7 @@ No business saved yet.<br>Open <strong style="color:#E2E8F0;">Business Profile</
             f"""<div class="gl-sidebar-footer">
 <div><span class="gl-dot-live"></span><strong>SQLite Local DB</strong></div>
 <div style="margin-top:3px;">Profiles saved: <strong>{saved_count}</strong></div>
-<div style="margin-top:2px;color:#64748B;font-size:0.71rem;">Phase 1–7 Complete • v0.7</div>
+<div style="margin-top:2px;color:#64748B;font-size:0.71rem;">Phase 1–8 Complete • v0.8</div>
 </div>""",
             unsafe_allow_html=True,
         )
@@ -151,6 +152,8 @@ def main() -> None:
         render_social_media_page(active_business)
     elif page_key == "lead_management":
         render_lead_management_page(active_business)
+    elif page_key == "budget_optimizer":
+        render_budget_optimizer_page(active_business)
     else:
         module = MODULE_BY_KEY[page_key]
         render_upcoming_module_page(module, active_business)
