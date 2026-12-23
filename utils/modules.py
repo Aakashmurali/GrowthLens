@@ -161,17 +161,17 @@ MODULES: tuple[ModuleInfo, ...] = (
         nav_label="Reports & Exports",
         icon="📄",
         title="Reports & Insights Center",
-        short_desc="Compile executive business growth reports and export to PDF or CSV.",
+        short_desc="Export branded PDF growth reports (ReportLab) and complete CSV/ZIP data bundles.",
         phase_label="Phase 10",
-        status="Upcoming",
-        badge_variant="slate",
+        status="Live",
+        badge_variant="emerald",
         highlights=(
-            "Unified report covering SEO, competitors, social, leads, and budget",
-            "Professional branded PDF generation powered by ReportLab",
-            "One-click CSV export for raw marketing tables",
-            "Ready to share with business owners, clients, or interview reviewers",
+            "Selective branded executive PDF report covering all 8 sections",
+            "Complete CSV/ZIP data bundle export with README manifest",
+            "Individual CSV downloads for every populated module",
+            "Live executive summary preview prior to export",
         ),
-        required_inputs=("Saved analysis data from any active module",),
+        required_inputs=("Business profile", "Optional data from any module"),
     ),
 )
 
@@ -191,5 +191,5 @@ ROADMAP_PHASES: tuple[tuple[str, str, str], ...] = (
     ("Phase 7", "Lead Management CRM", "Complete"),
     ("Phase 8", "Marketing Budget Optimizer", "Complete"),
     ("Phase 9", "Strategy Generator", "Complete"),
-    ("Phase 10", "Reports, Testing & GitHub Polish", "Next"),
+    ("Phase 10", "Reports, Testing & GitHub Polish", "Complete"),
 )

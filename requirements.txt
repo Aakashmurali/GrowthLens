@@ -7,6 +7,8 @@ plotly>=5.24.0
 requests>=2.32.0
 beautifulsoup4>=4.12.0
 
-# Upcoming modules (uncomment as later phases are implemented)
-# reportlab>=4.2.0          # Phase 10: PDF Report Generation
-# scikit-learn>=1.5.0       # Optional: Predictive Analytics
+# Phase 10: Executive PDF Report Generation
+reportlab>=4.2.0
+
+# Optional future enhancement
+# scikit-learn>=1.5.0       # Predictive Analytics
